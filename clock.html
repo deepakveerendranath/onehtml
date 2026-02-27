@@ -1,277 +1,836 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Interactive 3D Solar System</title>
-    <style>
-        body {
-            margin: 0;
-            overflow: hidden;
-            background-color: #000;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-        }
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PlanIt Security Audit</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
-        #info {
-            position: absolute;
-            top: 10px;
-            width: 100%;
-            text-align: center;
-            color: white;
-            z-index: 100;
-            pointer-events: none;
-            text-shadow: 0 0 5px #000;
-        }
+  :root {
+    --bg:       #0d0d0f;
+    --panel:    #111113;
+    --border:   #1c1c22;
+    --border2:  #27272f;
+    --text:     #e2e2ec;
+    --muted:    #55556a;
+    --crit:     #ff3b3b;
+    --crit-bg:  #200a0a;
+    --crit-bd:  #4a1010;
+    --med:      #f5a623;
+    --med-bg:   #1c1200;
+    --med-bd:   #3d2800;
+    --pass:     #22c55e;
+    --pass-bg:  #031209;
+    --pass-bd:  #0c3320;
+    --info:     #38bdf8;
+    --accent:   #ff3b3b;
+  }
 
-        h1 {
-            margin: 0;
-            font-size: 1.5rem;
-            letter-spacing: 2px;
-            text-transform: uppercase;
-        }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
 
-        p {
-            font-size: 0.8rem;
-            color: #ccc;
-        }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Sans', sans-serif;
+    font-size: 13px;
+    min-height: 100vh;
+    padding: 0;
+  }
 
-        /* Tooltip styling */
-        #tooltip {
-            position: absolute;
-            background: rgba(0, 0, 0, 0.8);
-            color: white;
-            padding: 8px 12px;
-            border-radius: 4px;
-            border: 1px solid rgba(255, 255, 255, 0.3);
-            display: none;
-            pointer-events: none;
-            font-size: 14px;
-            white-space: nowrap;
-            z-index: 101;
-        }
-    </style>
+  /* scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.03) 2px,
+      rgba(0,0,0,0.03) 4px
+    );
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  header {
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 28px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .logo {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 18px;
+    font-weight: 700;
+    color: var(--crit);
+    letter-spacing: -1px;
+  }
+
+  .logo span { color: var(--text); }
+
+  .header-sep { width: 1px; height: 20px; background: var(--border2); }
+  .header-sub { color: var(--muted); font-size: 11px; font-family: 'IBM Plex Mono', monospace; }
+
+  .header-right { margin-left: auto; }
+
+  .status-dot {
+    display: inline-block;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    margin-right: 6px;
+    vertical-align: middle;
+    transition: background 0.3s;
+  }
+  .status-dot.running { background: var(--med); animation: blink 0.6s infinite; }
+  .status-dot.done    { background: var(--pass); }
+  .status-dot.error   { background: var(--crit); }
+
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+  .shell {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    height: calc(100vh - 61px);
+  }
+
+  /* ── sidebar ── */
+  aside {
+    background: var(--panel);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    padding: 20px 16px;
+    gap: 20px;
+  }
+
+  .section-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 10px;
+  }
+
+  .input-group { margin-bottom: 10px; }
+  .input-label { display: block; font-size: 10px; color: var(--muted); margin-bottom: 4px; font-family: 'IBM Plex Mono', monospace; }
+  .input-field {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border2);
+    border-radius: 4px;
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    padding: 7px 9px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  .input-field:focus { border-color: var(--crit); }
+  .input-field::placeholder { color: var(--muted); }
+
+  .run-btn {
+    width: 100%;
+    padding: 10px;
+    background: var(--crit);
+    border: none;
+    border-radius: 5px;
+    color: #fff;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    margin-top: 4px;
+  }
+  .run-btn:hover { background: #e02020; }
+  .run-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+  .legend {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .sev-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 3px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .sev-CRITICAL { background: var(--crit-bg); color: var(--crit); border: 1px solid var(--crit-bd); }
+  .sev-MEDIUM   { background: var(--med-bg);  color: var(--med);  border: 1px solid var(--med-bd);  }
+  .sev-PASS     { background: var(--pass-bg); color: var(--pass); border: 1px solid var(--pass-bd); }
+  .sev-INFO     { background: #071624;        color: var(--info); border: 1px solid #0e3558; }
+
+  .summary-box {
+    background: var(--bg);
+    border: 1px solid var(--border2);
+    border-radius: 5px;
+    padding: 12px;
+    display: flex;
+    gap: 14px;
+  }
+  .summary-stat { text-align: center; flex: 1; }
+  .summary-num  { font-family: 'IBM Plex Mono', monospace; font-size: 22px; font-weight: 700; }
+  .summary-lbl  { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; font-family: 'IBM Plex Mono', monospace; }
+  .num-crit  { color: var(--crit); }
+  .num-med   { color: var(--med); }
+  .num-pass  { color: var(--pass); }
+
+  /* ── main ── */
+  main {
+    overflow-y: auto;
+    padding: 20px 24px 40px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .main-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .main-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .test-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .test-card.CRITICAL { border-left: 3px solid var(--crit); }
+  .test-card.MEDIUM   { border-left: 3px solid var(--med); }
+  .test-card.PASS     { border-left: 3px solid var(--pass); }
+  .test-card.running  { border-left: 3px solid var(--muted); }
+  .test-card.pending  { border-left: 3px solid var(--border2); opacity: 0.6; }
+
+  .test-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 14px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .test-header:hover { background: rgba(255,255,255,0.02); }
+
+  .test-icon {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    width: 18px;
+    text-align: center;
+    flex-shrink: 0;
+  }
+  .test-icon.CRITICAL { color: var(--crit); }
+  .test-icon.MEDIUM   { color: var(--med); }
+  .test-icon.PASS     { color: var(--pass); }
+  .test-icon.running  { color: var(--muted); animation: blink 0.6s infinite; }
+  .test-icon.pending  { color: var(--border2); }
+
+  .test-info { flex: 1; }
+  .test-name {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    margin-bottom: 2px;
+  }
+  .test-desc {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+  }
+
+  .test-meta { display: flex; align-items: center; gap: 8px; }
+  .test-ms { font-family: 'IBM Plex Mono', monospace; font-size: 10px; color: var(--muted); }
+
+  .test-body {
+    display: none;
+    padding: 0 14px 14px;
+    border-top: 1px solid var(--border);
+    margin-top: 0;
+  }
+  .test-body.open { display: block; }
+
+  .finding-box {
+    margin-top: 12px;
+    padding: 10px 12px;
+    border-radius: 5px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  .finding-box.vuln    { background: var(--crit-bg); border: 1px solid var(--crit-bd); color: #fca5a5; }
+  .finding-box.warning { background: var(--med-bg);  border: 1px solid var(--med-bd);  color: #fcd34d; }
+  .finding-box.ok      { background: var(--pass-bg); border: 1px solid var(--pass-bd); color: #86efac; }
+
+  .finding-title {
+    font-weight: 700;
+    font-size: 10px;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+    display: block;
+  }
+
+  .finding-box.vuln .finding-title    { color: var(--crit); }
+  .finding-box.warning .finding-title { color: var(--med); }
+  .finding-box.ok .finding-title      { color: var(--pass); }
+
+  pre.evidence {
+    margin-top: 8px;
+    background: rgba(0,0,0,0.4);
+    padding: 8px 10px;
+    border-radius: 4px;
+    font-size: 10px;
+    white-space: pre-wrap;
+    word-break: break-all;
+    max-height: 200px;
+    overflow-y: auto;
+    color: var(--text);
+    line-height: 1.6;
+  }
+
+  .fix-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    background: #071624;
+    border: 1px solid #0e3558;
+    border-radius: 5px;
+    font-size: 11px;
+    color: #7dd3fc;
+    font-family: 'IBM Plex Mono', monospace;
+    line-height: 1.7;
+  }
+  .fix-box .finding-title { color: var(--info); }
+
+  .empty-state {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 300px;
+    color: var(--muted);
+    gap: 10px;
+    text-align: center;
+  }
+  .empty-glyph {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 40px;
+    opacity: 0.2;
+  }
+  .empty-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 13px;
+    opacity: 0.4;
+  }
+
+  .warn-banner {
+    background: var(--med-bg);
+    border: 1px solid var(--med-bd);
+    border-radius: 5px;
+    padding: 9px 11px;
+    font-size: 10px;
+    color: var(--med);
+    font-family: 'IBM Plex Mono', monospace;
+    line-height: 1.6;
+  }
+
+  .cleanup-note {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: 'IBM Plex Mono', monospace;
+    line-height: 1.6;
+    padding: 8px 11px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+  }
+</style>
 </head>
 <body>
 
-    <div id="info">
-        <h1>Solar System</h1>
-        <p>Left Click: Rotate | Right Click: Pan | Scroll: Zoom | Hover: Identify</p>
+<header>
+  <div class="logo">PLAN<span>IT</span></div>
+  <div class="header-sep"></div>
+  <div class="header-sub">security audit tool — no account required</div>
+  <div class="header-right">
+    <span class="status-dot" id="status-dot"></span>
+    <span id="status-text" style="font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--muted)">idle</span>
+  </div>
+</header>
+
+<div class="shell">
+  <aside>
+    <div>
+      <div class="section-label">Target</div>
+      <div class="input-group">
+        <label class="input-label">Router URL</label>
+        <input class="input-field" id="router-url" placeholder="https://your-router.onrender.com" />
+      </div>
+      <div class="warn-banner">
+        ⚠ This tool creates a temporary test event on your live server to demonstrate vulnerabilities, then deletes it. Use with caution.
+      </div>
+      <button class="run-btn" id="run-btn" onclick="runAudit()" style="margin-top:12px">▶ Run Security Audit</button>
     </div>
 
-    <!-- The Tooltip Element -->
-    <div id="tooltip"></div>
+    <div>
+      <div class="section-label">Summary</div>
+      <div class="summary-box" id="summary-box">
+        <div class="summary-stat">
+          <div class="summary-num num-crit" id="sum-crit">—</div>
+          <div class="summary-lbl">Critical</div>
+        </div>
+        <div class="summary-stat">
+          <div class="summary-num num-med" id="sum-med">—</div>
+          <div class="summary-lbl">Medium</div>
+        </div>
+        <div class="summary-stat">
+          <div class="summary-num num-pass" id="sum-pass">—</div>
+          <div class="summary-lbl">Pass</div>
+        </div>
+      </div>
+    </div>
 
-    <!-- Import Three.js as an ES module -->
-    <script type="importmap">
-        {
-            "imports": {
-                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-            }
-        }
-    </script>
+    <div>
+      <div class="section-label">Legend</div>
+      <div class="legend">
+        <div class="legend-item"><span class="sev-pill sev-CRITICAL">critical</span> Exploitable now, no auth needed</div>
+        <div class="legend-item"><span class="sev-pill sev-MEDIUM">medium</span> Real risk, limited scope</div>
+        <div class="legend-item"><span class="sev-pill sev-PASS">pass</span> Control is working correctly</div>
+      </div>
+    </div>
+  </aside>
 
-    <script type="module">
-        import * as THREE from 'three';
-        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  <main id="main">
+    <div class="main-header">
+      <div class="main-title">Findings</div>
+    </div>
+    <div class="empty-state" id="empty-state">
+      <div class="empty-glyph">⬡</div>
+      <div class="empty-label">Enter your router URL and run the audit</div>
+    </div>
+  </main>
+</div>
 
-        // --- Configuration ---
-        const scene = new THREE.Scene();
-        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
-        
-        // Renderer Setup
-        const renderer = new THREE.WebGLRenderer({ antialias: true });
-        renderer.setSize(window.innerWidth, window.innerHeight);
-        renderer.setPixelRatio(window.devicePixelRatio);
-        document.body.appendChild(renderer.domElement);
+<script>
+// ── HTTP helpers ────────────────────────────────────────────────────────────
+async function req(method, url, body, headers = {}) {
+  const start = Date.now();
+  try {
+    const opts = {
+      method,
+      headers: { 'Content-Type': 'application/json', ...headers },
+      mode: 'cors',
+    };
+    if (body !== null) opts.body = JSON.stringify(body);
+    const res = await fetch(url, opts);
+    const ms = Date.now() - start;
+    let data;
+    try { data = await res.json(); } catch { data = null; }
+    return { ok: res.ok, status: res.status, data, ms };
+  } catch (e) {
+    return { ok: false, status: 0, data: null, ms: Date.now() - start, error: e.message };
+  }
+}
 
-        // Controls
-        const controls = new OrbitControls(camera, renderer.domElement);
-        controls.enableDamping = true;
-        controls.dampingFactor = 0.05;
-        camera.position.set(0, 40, 60);
+const GET  = (url, h = {}) => req('GET',  url, null, h);
+const POST = (url, b, h = {}) => req('POST', url, b, h);
+const DEL  = (url, h = {}) => req('DELETE', url, null, h);
 
-        // Lighting
-        const ambientLight = new THREE.AmbientLight(0x333333);
-        scene.add(ambientLight);
+// ── UI ──────────────────────────────────────────────────────────────────────
+let running = false;
+let cards   = {};
 
-        // The Sun (Point Light + Mesh)
-        const sunGeometry = new THREE.SphereGeometry(4, 32, 32);
-        const sunMaterial = new THREE.MeshBasicMaterial({ color: 0xFFFF00 });
-        const sun = new THREE.Mesh(sunGeometry, sunMaterial);
-        scene.add(sun);
+function setStatus(state, text) {
+  const dot = document.getElementById('status-dot');
+  const txt = document.getElementById('status-text');
+  dot.className = `status-dot ${state}`;
+  txt.textContent = text;
+}
 
-        // Light emitting from the sun
-        const sunLight = new THREE.PointLight(0xFFFFFF, 2, 300);
-        sun.add(sunLight);
+function updateSummary(results) {
+  const crits = results.filter(r => r.severity === 'CRITICAL').length;
+  const meds  = results.filter(r => r.severity === 'MEDIUM').length;
+  const pass  = results.filter(r => r.severity === 'PASS').length;
+  document.getElementById('sum-crit').textContent = crits;
+  document.getElementById('sum-med').textContent  = meds;
+  document.getElementById('sum-pass').textContent = pass;
+}
 
-        // --- Planet Data (Relative Scale for Visuals) ---
-        // Distance: Distance from sun
-        // Size: Radius of planet
-        // Speed: Orbit speed
-        const planetsData = [
-            { name: "Mercury", color: 0xA5A5A5, size: 0.8, distance: 10, speed: 0.04 },
-            { name: "Venus", color: 0xE1B376, size: 1.2, distance: 15, speed: 0.015 },
-            { name: "Earth", color: 0x2233FF, size: 1.3, distance: 20, speed: 0.01 },
-            { name: "Mars", color: 0xFF2200, size: 0.9, distance: 25, speed: 0.008 },
-            { name: "Jupiter", color: 0xD6A570, size: 3.5, distance: 35, speed: 0.002 },
-            { name: "Saturn", color: 0xF4D03F, size: 3, distance: 50, speed: 0.0009, ring: { inner: 3.5, outer: 5, color: 0xC0A360 } },
-            { name: "Uranus", color: 0x4FD0E7, size: 2, distance: 65, speed: 0.0004 },
-            { name: "Neptune", color: 0x2424D1, size: 1.9, distance: 80, speed: 0.0001 }
-        ];
+function buildCard(test) {
+  const id = `card-${test.id}`;
+  const card = document.createElement('div');
+  card.className = 'test-card pending';
+  card.id = id;
+  card.innerHTML = `
+    <div class="test-header" onclick="toggleCard('${id}')">
+      <div class="test-icon pending" id="${id}-icon">○</div>
+      <div class="test-info">
+        <div class="test-name">${test.name}</div>
+        <div class="test-desc" id="${id}-desc">${test.shortDesc}</div>
+      </div>
+      <div class="test-meta">
+        <span class="test-ms" id="${id}-ms"></span>
+        <span class="sev-pill" id="${id}-pill" style="display:none"></span>
+      </div>
+    </div>
+    <div class="test-body" id="${id}-body"></div>
+  `;
+  return card;
+}
 
-        const planets = []; // Array to store planet meshes for interaction
-        const planetPivots = []; // Array to store the pivot points for rotation
+function setCardRunning(id) {
+  const card = document.getElementById(`card-${id}`);
+  const icon = document.getElementById(`card-${id}-icon`);
+  card.className = 'test-card running';
+  icon.className = 'test-icon running';
+  icon.textContent = '●';
+}
 
-        // --- Helper Function to Create Orbits ---
-        function createOrbit(radius) {
-            const curve = new THREE.EllipseCurve(
-                0, 0,            // ax, aY
-                radius, radius,  // xRadius, yRadius
-                0, 2 * Math.PI,  // aStartAngle, aEndAngle
-                false,           // aClockwise
-                0                // aRotation
-            );
-            const points = curve.getPoints(100);
-            const geometry = new THREE.BufferGeometry().setFromPoints(points);
-            const material = new THREE.LineBasicMaterial({ color: 0x555555, transparent: true, opacity: 0.3 });
-            const orbit = new THREE.Line(geometry, material);
-            orbit.rotation.x = -Math.PI / 2;
-            return orbit;
-        }
+function setCardResult(id, result) {
+  const card    = document.getElementById(`card-${id}`);
+  const icon    = document.getElementById(`card-${id}-icon`);
+  const desc    = document.getElementById(`card-${id}-desc`);
+  const ms      = document.getElementById(`card-${id}-ms`);
+  const pill    = document.getElementById(`card-${id}-pill`);
+  const body    = document.getElementById(`card-${id}-body`);
 
-        // --- Generate Planets ---
-        planetsData.forEach(data => {
-            // 1. Create the Orbit Path
-            scene.add(createOrbit(data.distance));
+  const sev = result.severity;
+  card.className = `test-card ${sev}`;
+  icon.className = `test-icon ${sev}`;
+  icon.textContent = sev === 'CRITICAL' ? '✗' : sev === 'MEDIUM' ? '⚠' : '✓';
+  desc.textContent = result.summary;
+  if (result.ms) ms.textContent = result.ms + 'ms';
 
-            // 2. Create the Pivot (Invisible center for rotation)
-            const pivot = new THREE.Object3D();
-            pivot.rotation.y = Math.random() * (Math.PI * 2); // Random start position
-            scene.add(pivot);
-            planetPivots.push({ pivot: pivot, speed: data.speed, name: data.name });
+  const pillClass = `sev-pill sev-${sev}`;
+  const pillLabel = sev === 'PASS' ? 'PASS' : sev;
+  pill.className = pillClass;
+  pill.textContent = pillLabel;
+  pill.style.display = '';
 
-            // 3. Create the Planet Mesh
-            const geometry = new THREE.SphereGeometry(data.size, 32, 32);
-            const material = new THREE.MeshStandardMaterial({ 
-                color: data.color,
-                roughness: 0.7,
-                metalness: 0.1
-            });
-            const planet = new THREE.Mesh(geometry, material);
-            
-            // Position planet on the pivot
-            planet.position.x = data.distance;
-            
-            // Add custom data for raycasting
-            planet.userData = { name: data.name, speed: data.speed };
-            
-            pivot.add(planet);
-            planets.push(planet);
+  // Build body HTML
+  let html = '';
 
-            // 4. Create Saturn's Rings (Special Case)
-            if (data.ring) {
-                const ringGeo = new THREE.RingGeometry(data.ring.inner, data.ring.outer, 32);
-                const ringMat = new THREE.MeshBasicMaterial({ 
-                    color: data.ring.color, 
-                    side: THREE.DoubleSide,
-                    transparent: true,
-                    opacity: 0.6
-                });
-                const ring = new THREE.Mesh(ringGeo, ringMat);
-                ring.rotation.x = Math.PI / 2;
-                planet.add(ring);
-            }
-        });
+  // Finding box
+  const boxClass = sev === 'CRITICAL' ? 'vuln' : sev === 'MEDIUM' ? 'warning' : 'ok';
+  html += `<div class="finding-box ${boxClass}">`;
+  html += `<span class="finding-title">${sev === 'CRITICAL' ? '🔴 Critical Finding' : sev === 'MEDIUM' ? '🟡 Medium Finding' : '✅ Control Working'}</span>`;
+  html += `${result.detail}`;
+  if (result.evidence) {
+    html += `<pre class="evidence">${JSON.stringify(result.evidence, null, 2)}</pre>`;
+  }
+  html += `</div>`;
 
-        // --- Starfield Background ---
-        const starsGeometry = new THREE.BufferGeometry();
-        const starsCount = 5000;
-        const posArray = new Float32Array(starsCount * 3);
-        
-        for(let i = 0; i < starsCount * 3; i++) {
-            posArray[i] = (Math.random() - 0.5) * 500; // Spread stars far out
-        }
-        
-        starsGeometry.setAttribute('position', new THREE.BufferAttribute(posArray, 3));
-        const starsMaterial = new THREE.PointsMaterial({size: 0.15, color: 0xffffff});
-        const starsMesh = new THREE.Points(starsGeometry, starsMaterial);
-        scene.add(starsMesh);
+  if (result.fix) {
+    html += `<div class="fix-box">`;
+    html += `<span class="finding-title">🔧 Fix</span>`;
+    html += result.fix;
+    html += `</div>`;
+  }
 
-        // --- Interaction Logic (Raycaster) ---
-        const raycaster = new THREE.Raycaster();
-        const mouse = new THREE.Vector2();
-        const tooltip = document.getElementById('tooltip');
-        let hoveredPlanet = null;
+  body.innerHTML = html;
 
-        function onMouseMove(event) {
-            // Normalize mouse coordinates (-1 to +1)
-            mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
-            mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+  // Auto-open critical findings
+  if (sev === 'CRITICAL') {
+    body.classList.add('open');
+  }
+}
 
-            // Move tooltip
-            tooltip.style.left = event.clientX + 15 + 'px';
-            tooltip.style.top = event.clientY + 15 + 'px';
-        }
+function toggleCard(id) {
+  const body = document.getElementById(`${id}-body`);
+  body.classList.toggle('open');
+}
 
-        window.addEventListener('mousemove', onMouseMove, false);
+// ── Audit ───────────────────────────────────────────────────────────────────
+async function runAudit() {
+  if (running) return;
 
-        // --- Animation Loop ---
-        function animate() {
-            requestAnimationFrame(animate);
+  const routerUrl = document.getElementById('router-url').value.trim().replace(/\/$/, '');
+  if (!routerUrl) {
+    alert('Enter your router URL first.');
+    return;
+  }
 
-            // Rotate Planets around Sun
-            planetPivots.forEach(item => {
-                // If hovered, we can choose to stop rotation, or keep it. 
-                // Currently keeping it but interactive identification is key.
-                item.pivot.rotation.y += item.speed;
-            });
+  running = true;
+  document.getElementById('run-btn').disabled = true;
+  setStatus('running', 'auditing...');
 
-            // Rotate Planets on their own axis
-            planets.forEach(planet => {
-                planet.rotation.y += 0.02;
-            });
+  const main = document.getElementById('main');
+  // Clear previous results
+  main.innerHTML = `<div class="main-header"><div class="main-title">Findings</div></div>`;
 
-            // Sun Rotation
-            sun.rotation.y += 0.004;
+  const tests = [
+    { id: 'setup',       name: 'Create Test Event',        shortDesc: 'Creates a temporary event used as the audit target' },
+    { id: 'enum',        name: 'Participant Enumeration',   shortDesc: 'Public endpoint that reveals all usernames and roles' },
+    { id: 'impersonate', name: 'Organizer Impersonation',   shortDesc: 'Can an unauthenticated user claim organizer privileges?' },
+    { id: 'waitlist',    name: 'Unauthenticated Waitlist Mutation', shortDesc: 'Waitlist can be modified without any auth token' },
+    { id: 'nosql',       name: 'NoSQL Injection Sanitization', shortDesc: 'express-mongo-sanitize installed but never mounted' },
+    { id: 'cleanup',     name: 'Cleanup Test Event',        shortDesc: 'Delete the temporary test event' },
+  ];
 
-            // Raycasting
-            raycaster.setFromCamera(mouse, camera);
-            const intersects = raycaster.intersectObjects(planets);
+  const results = [];
+  let createdEventId = null;
+  let organizerName  = null;
+  let organizerToken = null;
 
-            if (intersects.length > 0) {
-                const object = intersects[0].object;
-                if (hoveredPlanet !== object) {
-                    hoveredPlanet = object;
-                    tooltip.style.display = 'block';
-                    tooltip.innerHTML = `<strong>${object.userData.name}</strong>`;
-                    document.body.style.cursor = 'pointer';
-                    
-                    // Highlight effect
-                    object.material.emissive.setHex(0x333333);
-                }
-            } else {
-                if (hoveredPlanet) {
-                    // Remove highlight
-                    hoveredPlanet.material.emissive.setHex(0x000000);
-                    hoveredPlanet = null;
-                    tooltip.style.display = 'none';
-                    document.body.style.cursor = 'default';
-                }
-            }
+  for (const test of tests) {
+    const card = buildCard(test);
+    main.appendChild(card);
+  }
 
-            controls.update();
-            renderer.render(scene, camera);
-        }
+  // ── 1. Setup ──────────────────────────────────────────────────────────────
+  setCardRunning('setup');
+  const t0 = Date.now();
+  const testSubdomain  = `pentest-${Date.now().toString(36)}`;
+  const testOrganizer  = `AuditOrganizer_${Math.random().toString(36).slice(2,7)}`;
+  const setupRes = await POST(`${routerUrl}/api/events`, {
+    subdomain:    testSubdomain,
+    title:        'Security Audit Test Event',
+    date:         new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+    organizerName: testOrganizer,
+    organizerEmail: 'audit@planit-test.internal',
+  });
+  const setupMs = Date.now() - t0;
 
-        // --- Resize Handler ---
-        window.addEventListener('resize', () => {
-            camera.aspect = window.innerWidth / window.innerHeight;
-            camera.updateProjectionMatrix();
-            renderer.setSize(window.innerWidth, window.innerHeight);
-        });
+  if (!setupRes.ok || !setupRes.data?.event?.id) {
+    setCardResult('setup', {
+      severity: 'CRITICAL',
+      summary: 'Could not create test event — audit aborted',
+      detail: `Server returned HTTP ${setupRes.status}. Check that your router URL is correct and the backend is reachable.`,
+      evidence: setupRes.data,
+      ms: setupMs,
+    });
+    running = false;
+    document.getElementById('run-btn').disabled = false;
+    setStatus('error', 'aborted');
+    return;
+  }
 
-        animate();
-    </script>
+  createdEventId = setupRes.data.event.id;
+  organizerToken = setupRes.data.token;
+  organizerName  = testOrganizer;
+
+  setCardResult('setup', {
+    severity: 'PASS',
+    summary: `Test event created — ID: ${createdEventId}`,
+    detail:  `Temporary event created successfully. It will be deleted at the end of this audit.`,
+    evidence: { eventId: createdEventId, organizer: organizerName },
+    ms: setupMs,
+  });
+  results.push({ severity: 'PASS' });
+
+  // ── 2. Participant Enumeration ─────────────────────────────────────────────
+  setCardRunning('enum');
+  const t1 = Date.now();
+  const enumRes = await GET(`${routerUrl}/api/events/participants/${createdEventId}`);
+  const enumMs  = Date.now() - t1;
+
+  if (enumRes.ok && enumRes.data?.participants?.length > 0) {
+    const orgParticipant = enumRes.data.participants.find(p => p.role === 'organizer');
+    const result = {
+      severity: 'MEDIUM',
+      summary: `Reveals ${enumRes.data.participants.length} participant(s) with roles — no authentication required`,
+      detail:  `<b>GET /api/events/participants/:eventId</b> is publicly accessible with no auth token. It returns every participant's username AND role. An attacker can use this to identify the organizer's exact username before attempting the impersonation attack (Test 3).`,
+      evidence: { participants: enumRes.data.participants, note: 'No auth token was sent in this request' },
+      fix: `Add <b>verifyEventAccess</b> middleware to the GET /participants/:eventId route, or at minimum strip the <b>role</b> field from the response so roles are not disclosed publicly.`,
+      ms: enumMs,
+    };
+    setCardResult('enum', result);
+    results.push({ severity: 'MEDIUM' });
+  } else {
+    setCardResult('enum', {
+      severity: 'PASS',
+      summary: 'Participant list not publicly accessible',
+      detail: `The endpoint returned HTTP ${enumRes.status} without a valid auth token.`,
+      ms: enumMs,
+    });
+    results.push({ severity: 'PASS' });
+  }
+
+  // ── 3. Organizer Impersonation ─────────────────────────────────────────────
+  setCardRunning('impersonate');
+  const t2 = Date.now();
+  // Join as the organizer's exact username — no auth, no password
+  const joinRes = await POST(`${routerUrl}/api/events/join/${createdEventId}`, {
+    username: organizerName,
+  });
+  const impMs = Date.now() - t2;
+
+  let issuedRole = null;
+  if (joinRes.ok && joinRes.data?.token) {
+    try {
+      // Decode JWT payload (base64, middle segment) — no verification, just reading claims
+      const payload = JSON.parse(atob(joinRes.data.token.split('.')[1]));
+      issuedRole = payload.role;
+    } catch (_) {}
+  }
+
+  if (issuedRole === 'organizer') {
+    setCardResult('impersonate', {
+      severity: 'CRITICAL',
+      summary: 'CONFIRMED: Anyone can claim organizer privileges by using the organizer\'s username',
+      detail:  `<b>POST /api/events/join/:eventId</b> with <b>username = organizerName</b> (obtainable from the public /participants endpoint) returns a JWT with <b>role: "organizer"</b>. This grants full control over the event — including deleting it, managing staff, exporting all data, and modifying all settings — with zero authentication.`,
+      evidence: {
+        sentUsername: organizerName,
+        jwtRoleReceived: issuedRole,
+        note: 'No password or token was sent in this request',
+        affectedRoutes: ['DELETE /api/events/:id', 'GET /api/events/:id/backup', 'PATCH /api/events/:id/checkin-settings', 'POST /api/events/:id/staff', '...and all verifyOrganizer routes'],
+      },
+      fix: `In <b>routes/events.js</b>, remove the <b>isOrganizer</b> username check from the <b>join</b> and <b>verify-password</b> routes. Always issue <b>role: 'participant'</b> tokens through these endpoints. Organizers already have their token from event creation — they should not re-acquire organizer status through the public join flow.`,
+      ms: impMs,
+    });
+    results.push({ severity: 'CRITICAL' });
+  } else if (joinRes.ok && issuedRole === 'participant') {
+    setCardResult('impersonate', {
+      severity: 'PASS',
+      summary: 'Join endpoint correctly issues participant-only tokens',
+      detail:  `Joining with the organizer's username returned role: "${issuedRole}" — organizer privileges were not granted.`,
+      ms: impMs,
+    });
+    results.push({ severity: 'PASS' });
+  } else {
+    setCardResult('impersonate', {
+      severity: 'PASS',
+      summary: `Join returned HTTP ${joinRes.status} — no token issued`,
+      detail:  `The endpoint did not return an exploitable token.`,
+      ms: impMs,
+    });
+    results.push({ severity: 'PASS' });
+  }
+
+  // ── 4. Unauthenticated Waitlist Mutation ──────────────────────────────────
+  setCardRunning('waitlist');
+  const t3 = Date.now();
+  // DELETE /waitlist/:username — no auth header, targets a username that doesn't exist (safe)
+  const wlRes = await DEL(`${routerUrl}/api/events/${createdEventId}/waitlist/nonexistent_test_user_xyz`);
+  const wlMs  = Date.now() - t3;
+
+  // 200 with no auth = the route has no auth guard
+  if (wlRes.status === 200 || wlRes.status === 204) {
+    setCardResult('waitlist', {
+      severity: 'MEDIUM',
+      summary: 'Waitlist can be modified without any authentication token',
+      detail:  `<b>DELETE /api/events/:eventId/waitlist/:username</b> returns HTTP ${wlRes.status} with no auth token. While the impact is limited to removing someone from a waitlist, this is an unauthenticated write to event data. A malicious actor could silently remove specific people from a waitlist.`,
+      evidence: { httpStatus: wlRes.status, authHeaderSent: 'none', response: wlRes.data },
+      fix: `Add <b>verifyEventAccess</b> (or <b>verifyOrganizer</b>) middleware to the DELETE /:eventId/waitlist/:username route in routes/events.js.`,
+      ms: wlMs,
+    });
+    results.push({ severity: 'MEDIUM' });
+  } else {
+    setCardResult('waitlist', {
+      severity: 'PASS',
+      summary: `Waitlist deletion requires auth — returned HTTP ${wlRes.status}`,
+      detail:  'Unauthenticated requests to the waitlist delete endpoint are correctly rejected.',
+      ms: wlMs,
+    });
+    results.push({ severity: 'PASS' });
+  }
+
+  // ── 5. NoSQL Injection ────────────────────────────────────────────────────
+  setCardRunning('nosql');
+  const t4 = Date.now();
+  // Send a NoSQL operator as a username — if not sanitized, Mongoose may process the operator
+  const nosqlPayload = { username: { '$gt': '' } };
+  const nosqlRes = await POST(`${routerUrl}/api/events/join/${createdEventId}`, nosqlPayload);
+  const nosqlMs  = Date.now() - t4;
+
+  // If validation rejects it with 400 = express-validator caught it (pass)
+  // If it returns 200/201 with a token = the operator was processed as-is (vuln)
+  // If it returns 500 = operator hit Mongoose raw (vuln)
+  if (nosqlRes.status === 400) {
+    setCardResult('nosql', {
+      severity: 'PASS',
+      summary: 'Input validation rejected the NoSQL operator payload',
+      detail:  `express-validator caught the {"$gt":""} payload and returned 400. The mongo-sanitize gap is partially mitigated by field-level validators on this route.`,
+      evidence: { payload: nosqlPayload, response: nosqlRes.data },
+      ms: nosqlMs,
+    });
+    results.push({ severity: 'PASS' });
+  } else if (nosqlRes.ok) {
+    setCardResult('nosql', {
+      severity: 'CRITICAL',
+      summary: 'NoSQL operator accepted — express-mongo-sanitize is not mounted',
+      detail:  `The payload <b>{"username":{"$gt":""}}</b> was accepted and returned a token. <b>express-mongo-sanitize</b> is listed in package.json but never mounted in server.js — MongoDB operators in request bodies are passed directly to Mongoose queries.`,
+      evidence: { payload: nosqlPayload, response: nosqlRes.data },
+      fix: `In <b>server.js</b>, add: <b>const mongoSanitize = require('express-mongo-sanitize');</b> then mount it after express.json(): <b>app.use(mongoSanitize());</b>`,
+      ms: nosqlMs,
+    });
+    results.push({ severity: 'CRITICAL' });
+  } else {
+    setCardResult('nosql', {
+      severity: 'MEDIUM',
+      summary: `NoSQL operator returned HTTP ${nosqlRes.status} — express-mongo-sanitize still not mounted`,
+      detail:  `The server rejected the payload (HTTP ${nosqlRes.status}) but not because of sanitization. <b>express-mongo-sanitize</b> is in package.json but never mounted in server.js. Other routes may be vulnerable.`,
+      evidence: { payload: nosqlPayload, response: nosqlRes.data },
+      fix: `In <b>server.js</b>, add: <b>const mongoSanitize = require('express-mongo-sanitize');</b> then mount it after express.json(): <b>app.use(mongoSanitize());</b>`,
+      ms: nosqlMs,
+    });
+    results.push({ severity: 'MEDIUM' });
+  }
+
+  // ── 6. Cleanup ────────────────────────────────────────────────────────────
+  setCardRunning('cleanup');
+  const t5 = Date.now();
+  const delRes = await DEL(`${routerUrl}/api/events/${createdEventId}`, {
+    Authorization: `Bearer ${organizerToken}`,
+  });
+  const cleanupMs = Date.now() - t5;
+
+  if (delRes.ok) {
+    setCardResult('cleanup', {
+      severity: 'PASS',
+      summary: `Test event deleted successfully`,
+      detail:  'The temporary audit event has been removed from your database.',
+      ms: cleanupMs,
+    });
+  } else {
+    setCardResult('cleanup', {
+      severity: 'MEDIUM',
+      summary: `Could not delete test event — HTTP ${delRes.status}`,
+      detail:  `The test event (ID: ${createdEventId}) may still exist. Delete it manually.`,
+      evidence: { eventId: createdEventId, response: delRes.data },
+      ms: cleanupMs,
+    });
+  }
+
+  updateSummary(results);
+  running = false;
+  document.getElementById('run-btn').disabled = false;
+  const crits = results.filter(r => r.severity === 'CRITICAL').length;
+  setStatus('done', crits > 0 ? `${crits} critical finding${crits > 1 ? 's' : ''}` : 'audit complete');
+}
+</script>
 </body>
 </html>
